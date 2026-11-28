@@ -1,0 +1,13 @@
+# Operating system and editor files
+.DS_Store
+*.swp
+*~
+
+# Local agent settings
+.claude/settings.local.json
+
+# Files that can contain secrets
+.env
+.env.*
+*.pem
+*.key

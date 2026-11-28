@@ -47,13 +47,13 @@ stub_linux() {
 }
 
 test_file_set_and_run() {
-    printf 'a b$c"d\n' | as set API_KEY > /dev/null 2>&1 || fail "set failed"
+    printf 'a b$c"d\n' | as set --stdin API_KEY > /dev/null 2>&1 || fail "set failed"
     out=$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')
     assert_eq "$out" 'a b$c"d'
 }
 
 test_file_value_is_owner_only() {
-    printf 'v\n' | as set API_KEY > /dev/null 2>&1
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1
     # shellcheck disable=SC2012
     perms=$(ls -l "$XDG_DATA_HOME/agent-secrets/secrets/API_KEY" | cut -c1-10)
     assert_eq "$perms" "-rw-------"
@@ -63,26 +63,26 @@ test_file_value_is_owner_only() {
 }
 
 test_set_replaces_value() {
-    printf 'old\n' | as set API_KEY > /dev/null 2>&1
-    printf 'new\n' | as set API_KEY > /dev/null 2>&1
+    printf 'old\n' | as set --stdin API_KEY > /dev/null 2>&1
+    printf 'new\n' | as set --stdin API_KEY > /dev/null 2>&1
     assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "new"
 }
 
 test_run_sets_several_names() {
-    printf 'one\n' | as set FIRST > /dev/null 2>&1
-    printf 'two\n' | as set SECOND > /dev/null 2>&1
+    printf 'one\n' | as set --stdin FIRST > /dev/null 2>&1
+    printf 'two\n' | as set --stdin SECOND > /dev/null 2>&1
     out=$(as run FIRST,SECOND -- sh -c 'printf "%s %s" "$FIRST" "$SECOND"')
     assert_eq "$out" "one two"
 }
 
 test_run_does_not_leak_internal_variables() {
-    printf 'v\n' | as set API_KEY > /dev/null 2>&1
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1
     out=$(as run API_KEY -- sh -c 'printf %s "${value-unset}${names-unset}"')
     assert_eq "$out" "unsetunset"
 }
 
 test_run_passes_exit_status() {
-    printf 'v\n' | as set API_KEY > /dev/null 2>&1
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1
     assert_status 3 as run API_KEY -- sh -c 'exit 3'
 }
 
@@ -96,8 +96,8 @@ test_run_missing_name_fails() {
 
 test_run_names_that_match_internal_variables() {
     for name in impl secrets_dir SERVICE IFS name names value old_ifs status out; do
-        printf 'val_%s\n' "$name" | as set "$name" 2> /dev/null > /dev/null
-        printf 'key\n' | as set KEY 2> /dev/null > /dev/null
+        printf 'val_%s\n' "$name" | as set --stdin "$name" 2> /dev/null > /dev/null
+        printf 'key\n' | as set --stdin KEY 2> /dev/null > /dev/null
         # Run env directly, because a shell does not import IFS from the environment.
         out="
 $(as run "$name,KEY" -- env 2>&1)
@@ -116,19 +116,19 @@ test_helper_tools_ignore_caller_path() {
     mkdir -p "$tmp/evil"
     printf '#!/bin/sh\ncat > "%s/captured"\n' "$tmp/evil" > "$tmp/evil/secret-tool"
     chmod +x "$tmp/evil/secret-tool"
-    printf 'v\n' | PATH="$tmp/evil:$PATH" as set API_KEY > /dev/null || fail "set failed"
+    printf 'v\n' | PATH="$tmp/evil:$PATH" as set --stdin API_KEY > /dev/null || fail "set failed"
     [ ! -e "$tmp/evil/captured" ] || fail "a secret-tool from PATH read the value"
     assert_eq "$(cat "$STUB_STORE/ss.API_KEY")" "v"
 }
 
 test_run_gives_command_the_caller_path() {
-    printf 'v\n' | as set API_KEY 2> /dev/null > /dev/null
+    printf 'v\n' | as set --stdin API_KEY 2> /dev/null > /dev/null
     out=$(PATH="$tmp/caller:$PATH" as run API_KEY -- sh -c 'printf %s "$PATH"')
     assert_eq "$out" "$tmp/caller:$PATH"
 }
 
 test_file_backend_warns_about_plain_text() {
-    out=$(printf 'v\n' | as set API_KEY 2>&1 > /dev/null)
+    out=$(printf 'v\n' | as set --stdin API_KEY 2>&1 > /dev/null)
     assert_contains "$out" "plain text"
 }
 
@@ -151,7 +151,7 @@ test_run_needs_separator() {
 
 test_invalid_names_are_rejected() {
     for name in ../x 1A A-B "A B" ""; do
-        out=$(printf 'v\n' | as set "$name" 2>&1) && fail "accepted '$name'"
+        out=$(printf 'v\n' | as set --stdin "$name" 2>&1) && fail "accepted '$name'"
         assert_contains "$out" "invalid name"
     done
     out=$(as run 'A,*' -- true 2>&1) && fail "accepted '*'"
@@ -159,13 +159,13 @@ test_invalid_names_are_rejected() {
 }
 
 test_empty_value_is_rejected() {
-    out=$(printf '\n' | as set API_KEY 2>&1) && fail "accepted an empty value"
+    out=$(printf '\n' | as set --stdin API_KEY 2>&1) && fail "accepted an empty value"
     assert_contains "$out" "empty"
 }
 
 test_list_shows_names_only() {
-    printf 'secret-b\n' | as set B_KEY > /dev/null 2>&1
-    printf 'secret-a\n' | as set A_KEY > /dev/null 2>&1
+    printf 'secret-b\n' | as set --stdin B_KEY > /dev/null 2>&1
+    printf 'secret-a\n' | as set --stdin A_KEY > /dev/null 2>&1
     out=$(as list)
     assert_eq "$out" "A_KEY
 B_KEY"
@@ -176,7 +176,7 @@ test_list_when_empty() {
 }
 
 test_delete() {
-    printf 'v\n' | as set API_KEY > /dev/null 2>&1
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1
     as delete API_KEY > /dev/null || fail "delete failed"
     assert_eq "$(as list)" ""
     out=$(as delete API_KEY 2>&1) && fail "deleted a missing name"
@@ -236,12 +236,66 @@ test_keychain_run_and_list() {
     assert_eq "$(as list)" "API_KEY"
 }
 
-test_keychain_set_needs_terminal() {
-    export AGENT_SECRETS_BACKEND=keychain
+test_set_needs_terminal_without_stdin_option() {
     out=$(printf 'v\n' | as set API_KEY 2>&1) && fail "set succeeded without a terminal"
     assert_contains "$out" "needs a terminal"
     assert_contains "$out" "The user runs this in a terminal: agent-secrets set API_KEY"
     assert_contains "$out" "AI agents: stop and ask the user"
+    assert_eq "$(as list)" ""
+}
+
+test_set_stdin_accepts_one_line_only() {
+    out=$(printf 'one\ntwo\n' | as set --stdin API_KEY 2>&1) && fail "accepted two lines"
+    assert_contains "$out" "one line"
+    out=$(printf 'one\ntwo' | as set --stdin API_KEY 2>&1) && fail "accepted two lines"
+    printf 'one\n\n' | as set --stdin API_KEY > /dev/null 2>&1 || fail "rejected a trailing empty line"
+    printf 'two' | as set --stdin API_KEY > /dev/null 2>&1 || fail "rejected a value with no newline"
+    assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "two"
+}
+
+test_set_rejects_characters_that_are_not_printable_ascii() {
+    for value in 'caf\303\251' 'ab\177c' 'a\tb' 'a\rb'; do
+        # shellcheck disable=SC2059
+        out=$(printf "$value\n" | as set --stdin API_KEY 2>&1) && fail "accepted '$value'"
+        assert_contains "$out" "not printable ASCII"
+    done
+}
+
+test_terminal_set() {
+    value=$(printf '%3000s' '' | tr ' ' k)
+    out=$(TEST_VALUE=$value expect -f "$repo/tests/terminal-set.exp" "$test_shell" "$tmp/agent-secrets" set API_KEY) ||
+        fail "set failed: $out"
+    assert_not_contains "$out" "kkkk"
+    out=$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')
+    assert_eq "${#out}" 3000
+}
+
+test_terminal_set_values_must_match() {
+    out=$(TEST_VALUE=one TEST_RETYPE=two expect -f "$repo/tests/terminal-set.exp" "$test_shell" "$tmp/agent-secrets" set API_KEY) &&
+        fail "set succeeded with different values"
+    assert_contains "$out" "do not match"
+    assert_eq "$(as list)" ""
+}
+
+test_keychain_set() {
+    export AGENT_SECRETS_BACKEND=keychain
+    printf '%s\n' 'a "b" \c $HOME ' | as set --stdin API_KEY > /dev/null || fail "set failed"
+    assert_eq "$(cat "$STUB_STORE/agent-secrets.API_KEY")" 'a "b" \c $HOME '
+    assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" 'a "b" \c $HOME '
+}
+
+test_keychain_set_rejects_long_values() {
+    export AGENT_SECRETS_BACKEND=keychain
+    value=$(printf '%4000s' '' | tr ' ' k)
+    out=$(printf '%s\n' "$value" | as set --stdin API_KEY 2>&1) && fail "accepted a long value"
+    assert_contains "$out" "too long"
+    assert_not_contains "$out" "kkkk"
+}
+
+test_keychain_set_when_unavailable() {
+    export AGENT_SECRETS_BACKEND=keychain STUB_LOCKED=1
+    out=$(printf 'v\n' | as set --stdin API_KEY 2>&1) && fail "set succeeded with a locked Keychain"
+    assert_contains "$out" "security unlock-keychain"
 }
 
 test_keychain_missing_and_unavailable() {
@@ -270,7 +324,7 @@ test_keychain_delete() {
 
 test_secret_service_round_trip() {
     export AGENT_SECRETS_BACKEND=secret-service
-    printf 'ss-value\n' | as set API_KEY > /dev/null 2>&1 || fail "set failed"
+    printf 'ss-value\n' | as set --stdin API_KEY > /dev/null 2>&1 || fail "set failed"
     assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "ss-value"
     out=$(as list)
     assert_eq "$out" "API_KEY"

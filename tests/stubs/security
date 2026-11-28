@@ -28,6 +28,13 @@ fi
 
 item="$STUB_STORE/$service.$account"
 case $subcommand in
+-i)
+    # Read one add-generic-password command. The value is the last argument, in double quotes.
+    line=$(cat)
+    account=$(printf '%s\n' "$line" | sed -n 's/.* -a \([A-Za-z0-9_]*\) .*/\1/p')
+    service=$(printf '%s\n' "$line" | sed -n 's/.* -s \([A-Za-z0-9_-]*\) .*/\1/p')
+    printf '%s' "$line" | sed -n 's/.* -w "\(.*\)"$/\1/p' | sed 's/\\\(.\)/\1/g' > "$STUB_STORE/$service.$account"
+    ;;
 show-keychain-info) ;;
 find-generic-password)
     [ -f "$item" ] || exit 44

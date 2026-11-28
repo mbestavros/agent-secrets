@@ -7,7 +7,7 @@ set -u
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=AGENT_SECRETS_TEST_$$
-value='test value $HOME "quoted" back\\slash'
+value=' test value $HOME "quoted" back\\slash '
 
 # shellcheck source=tests/lib.sh
 . "$repo/tests/lib.sh"
@@ -20,13 +20,7 @@ backend=$(as backend) || exit 1
 echo "Backend: $backend"
 
 store_value() {
-    if [ "$backend" = keychain ]; then
-        # The security prompt reads from a terminal and discards input sent before the prompt,
-        # so expect(1) waits for each prompt.
-        TEST_VALUE=$value expect -f "$repo/tests/keychain-set.exp" "$repo/agent-secrets" "$name" > /dev/null
-    else
-        printf '%s\n' "$value" | as set "$name" > /dev/null
-    fi
+    printf '%s\n' "$value" | as set --stdin "$name" > /dev/null 2>&1
 }
 
 setup() {
@@ -56,7 +50,7 @@ test_set_replaces_value() {
 }
 
 test_long_value() {
-    # The macOS security prompt keeps only 128 characters.
+    # The macOS security prompt kept only 128 characters.
     value=$(printf '%200s' '' | tr ' ' k)
     store_value || fail "set failed"
     out=$(as run "$name" -- sh -c "printf %s \"\$$name\"")

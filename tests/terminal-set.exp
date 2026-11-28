@@ -1,0 +1,15 @@
+# Answer the two prompts from "agent-secrets set" in a terminal.
+# Usage: TEST_VALUE=value [TEST_RETYPE=value] expect -f terminal-set.exp COMMAND [ARG...]
+set timeout 10
+if {[info exists env(TEST_RETYPE)]} { set retype $env(TEST_RETYPE) } else { set retype $env(TEST_VALUE) }
+spawn {*}$argv
+foreach {prompt answer} [list "Value for " $env(TEST_VALUE) "Retype value for " $retype] {
+    expect {
+        -exact $prompt { send -- "$answer\r" }
+        timeout { puts stderr "timed out waiting for '$prompt'"; exit 1 }
+        eof { puts stderr "set ended before '$prompt'"; exit 1 }
+    }
+}
+expect eof
+lassign [wait] pid spawn_id os_error status
+exit $status

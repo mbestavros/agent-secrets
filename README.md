@@ -34,13 +34,16 @@ To update, pull the repository and run `./install.sh` again.
 
 | Command | Description |
 |---|---|
-| `agent-secrets set NAME` | Store a value for NAME. The value is read with hidden input. |
+| `agent-secrets set NAME` | Store a value for NAME. Needs a terminal. You type or paste the value two times, with hidden input. |
+| `agent-secrets set --stdin NAME` | Store the first line of standard input as the value for NAME. For example: `pbpaste \| agent-secrets set --stdin NAME`. |
 | `agent-secrets run NAME[,NAME...] -- COMMAND [ARG...]` | Run COMMAND with each NAME set as an environment variable. |
 | `agent-secrets list` | Show the stored names. Values are never shown. |
 | `agent-secrets delete NAME` | Remove the value for NAME. |
 | `agent-secrets backend [NAME]` | Show the backend in use, or select backend NAME. |
 
 A NAME is a valid environment variable name: letters, digits, and underscores, not starting with a digit.
+
+A value is one line of printable ASCII characters. At the prompt, Backspace and other editing keys do not work, so paste the value.
 
 `run` replaces itself with COMMAND, so COMMAND gets the same exit status, signals, and terminal. Values are not put in command-line arguments, where other processes can see them.
 
@@ -66,7 +69,6 @@ Secret Service usually needs a desktop login session. On a Linux server, select 
 
 ### macOS notes
 
-- `set` needs a terminal. It accepts printable ASCII values only, because `security` prints other values as hex.
 - Keychain items are stored with the service name `agent-secrets` and the account name NAME.
 - Over SSH, the login Keychain is usually not available. Run `security unlock-keychain` in the SSH session first, or run `set` in Terminal on the Mac.
 - launchd jobs in your login session can read the Keychain, also when the screen is locked.
@@ -134,8 +136,7 @@ agent-secrets prevents accidental disclosure. It is not a sandbox.
 
 - Any process that runs as your user can read your values. For example, `agent-secrets run NAME -- printenv NAME` prints a value. Deny rules match command text, so they do not stop a determined process.
 - COMMAND can print or log its environment. agent-secrets does not remove values from output.
-- Values are single lines. A trailing newline is removed.
-- In a terminal, a value can have 1,023 characters at most. This is the terminal line limit on macOS.
+- With the keychain backend, a value can have about 3,900 characters at most.
 
 ## Uninstall
 
@@ -148,7 +149,7 @@ agent-secrets prevents accidental disclosure. It is not a sandbox.
 
 ## Development
 
-The unit tests use stub versions of `security` and `secret-tool`. They do not change your real secret store.
+The unit tests use stub versions of `security` and `secret-tool`. They do not change your real secret store. They need `expect` to test the terminal prompt.
 
 ```sh
 sh tests/run-tests.sh
@@ -156,7 +157,7 @@ TEST_SHELL=dash dash tests/run-tests.sh
 shellcheck -s sh -x agent-secrets install.sh tests/*.sh tests/stubs/*
 ```
 
-The integration tests use the real secret store of the selected backend. They add and delete one value named `AGENT_SECRETS_TEST_<pid>`. For the keychain backend, they need `expect` and a Keychain that this session can use.
+The integration tests use the real secret store of the selected backend. They add and delete one value named `AGENT_SECRETS_TEST_<pid>`. For the keychain backend, they need a Keychain that this session can use.
 
 ```sh
 AGENT_SECRETS_BACKEND=file sh tests/integration.sh

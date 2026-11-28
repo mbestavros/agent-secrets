@@ -5,7 +5,7 @@
 set -u
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-test_shell=${TEST_SHELL:-sh}
+test_shell=$(command -v "${TEST_SHELL:-sh}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 base_path=$PATH
@@ -120,7 +120,16 @@ test_run_missing_name_fails() {
     out=$(as run MISSING -- true 2>&1)
     status=$?
     assert_eq "$status" 1
-    assert_contains "$out" "agent-secrets set MISSING"
+    assert_contains "$out" "the user runs this in a terminal: agent-secrets set MISSING"
+    assert_contains "$out" "AI agents: stop and ask the user"
+}
+
+test_missing_tool_is_reported() {
+    mkdir -p "$tmp/empty"
+    out=$(AGENT_SECRETS_BACKEND=secret-service PATH="$tmp/empty" as list 2>&1) &&
+        fail "list succeeded without secret-tool"
+    assert_contains "$out" "needs 'secret-tool', which is not installed"
+    assert_not_contains "$out" "no value"
 }
 
 test_run_needs_separator() {
@@ -191,6 +200,8 @@ test_keychain_set_needs_terminal() {
     export AGENT_SECRETS_BACKEND=keychain
     out=$(printf 'v\n' | as set API_KEY 2>&1) && fail "set succeeded without a terminal"
     assert_contains "$out" "needs a terminal"
+    assert_contains "$out" "The user runs this in a terminal: agent-secrets set API_KEY"
+    assert_contains "$out" "AI agents: stop and ask the user"
 }
 
 test_keychain_missing_and_unavailable() {
@@ -226,6 +237,21 @@ test_secret_service_round_trip() {
     assert_not_contains "$out" "ss-value"
     as delete API_KEY > /dev/null || fail "delete failed"
     assert_eq "$(as list)" ""
+}
+
+test_secret_service_missing_and_unavailable() {
+    export AGENT_SECRETS_BACKEND=secret-service
+    out=$(as run API_KEY -- true 2>&1) && fail "run succeeded with no value"
+    assert_contains "$out" "no value for API_KEY"
+    export STUB_LOCKED=1
+    out=$(as run API_KEY -- true 2>&1) && fail "run succeeded with Secret Service unavailable"
+    assert_contains "$out" "Cannot autolaunch D-Bus"
+    assert_contains "$out" "cannot use Secret Service"
+    assert_not_contains "$out" "no value"
+    out=$(as list 2>&1) && fail "list succeeded with Secret Service unavailable"
+    assert_contains "$out" "cannot use Secret Service"
+    out=$(as delete API_KEY 2>&1) && fail "delete succeeded with Secret Service unavailable"
+    assert_contains "$out" "cannot use Secret Service"
 }
 
 test_install() {

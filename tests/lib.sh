@@ -53,7 +53,7 @@ run_test() {
 
 run_tests() {
     # shellcheck disable=SC2013
-    for t in $(sed -n 's/^\(test_[a-z_]*\)().*/\1/p' "$1"); do
+    for t in $(sed -n 's/^\(test_[a-z0-9_]*\)().*/\1/p' "$1"); do
         run_test "$t"
     done
     printf '%d tests, %d failed\n' "$count" "$failures"

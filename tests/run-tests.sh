@@ -62,6 +62,30 @@ test_file_value_is_owner_only() {
     assert_eq "$perms" "drwx------"
 }
 
+test_file_set_fixes_directory_permissions() {
+    mkdir -p "$XDG_DATA_HOME/agent-secrets/secrets"
+    chmod 755 "$XDG_DATA_HOME/agent-secrets" "$XDG_DATA_HOME/agent-secrets/secrets"
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1 || fail "set failed"
+    # shellcheck disable=SC2012
+    assert_eq "$(ls -ld "$XDG_DATA_HOME/agent-secrets" | cut -c1-10)" "drwx------"
+    # shellcheck disable=SC2012
+    assert_eq "$(ls -ld "$XDG_DATA_HOME/agent-secrets/secrets" | cut -c1-10)" "drwx------"
+}
+
+test_file_get_rejects_loose_permissions() {
+    printf 'v\n' | as set --stdin API_KEY > /dev/null 2>&1
+    dir=$XDG_DATA_HOME/agent-secrets/secrets
+    chmod 755 "$dir"
+    out=$(as run API_KEY -- true 2>&1) && fail "run succeeded with a loose directory"
+    assert_contains "$out" "other users can have access to $dir"
+    chmod 700 "$dir"
+    chmod 644 "$dir/API_KEY"
+    out=$(as run API_KEY -- true 2>&1) && fail "run succeeded with a loose file"
+    assert_contains "$out" "other users can have access to $dir/API_KEY"
+    chmod 600 "$dir/API_KEY"
+    as run API_KEY -- true || fail "run failed after the fix"
+}
+
 test_set_replaces_value() {
     printf 'old\n' | as set --stdin API_KEY > /dev/null 2>&1
     printf 'new\n' | as set --stdin API_KEY > /dev/null 2>&1
@@ -150,7 +174,7 @@ test_run_needs_separator() {
 }
 
 test_invalid_names_are_rejected() {
-    for name in ../x 1A A-B "A B" ""; do
+    for name in ../x 1A A-B "A B" "" "$(printf 'K\303\204')" "$(printf '\331\243A')"; do
         out=$(printf 'v\n' | as set --stdin "$name" 2>&1) && fail "accepted '$name'"
         assert_contains "$out" "invalid name"
     done
@@ -331,6 +355,14 @@ test_secret_service_round_trip() {
     assert_not_contains "$out" "ss-value"
     as delete API_KEY > /dev/null || fail "delete failed"
     assert_eq "$(as list)" ""
+}
+
+test_secret_service_list_does_not_print_unknown_output() {
+    export AGENT_SECRETS_BACKEND=secret-service
+    printf 'ss-value\n' | as set --stdin API_KEY > /dev/null || fail "set failed"
+    out=$(STUB_SEARCH_STDERR="secret = ss-value" as list 2>&1) && fail "list succeeded with unknown output"
+    assert_not_contains "$out" "ss-value"
+    assert_contains "$out" "cannot use Secret Service"
 }
 
 test_secret_service_missing_and_unavailable() {

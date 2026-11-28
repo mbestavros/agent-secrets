@@ -65,6 +65,8 @@ Values are not moved when you change the backend. Set them again.
 
 agent-secrets runs `security`, `secret-tool`, and other helper tools only from `/usr/bin`, `/bin`, `/usr/sbin`, and `/sbin`. It does not use `PATH` for them, so a tool with the same name in a project directory cannot read your values. COMMAND gets your `PATH`.
 
+The `file` backend makes its directories readable only by you. It does not read a value if other users can have access to the value file or its directories.
+
 Secret Service usually needs a desktop login session. On a Linux server, select the `file` backend.
 
 ### macOS notes

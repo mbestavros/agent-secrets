@@ -1,0 +1,247 @@
+#!/bin/sh
+# Run the agent-secrets tests. Set TEST_SHELL to test with another shell, for example dash.
+# Commands in single quotes run in the child shell that agent-secrets starts.
+# shellcheck disable=SC2016
+set -u
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+test_shell=${TEST_SHELL:-sh}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+base_path=$PATH
+count=0
+failures=0
+
+as() {
+    "$test_shell" "$repo/agent-secrets" "$@"
+}
+
+fail() {
+    printf '    %s\n' "$*" >&2
+    exit 1
+}
+
+assert_eq() {
+    [ "$1" = "$2" ] || fail "expected '$2', got '$1'"
+}
+
+assert_contains() {
+    case $1 in
+    *"$2"*) ;;
+    *) fail "expected output to contain '$2', got '$1'" ;;
+    esac
+}
+
+assert_not_contains() {
+    case $1 in
+    *"$2"*) fail "expected output not to contain '$2', got '$1'" ;;
+    esac
+}
+
+assert_status() {
+    expected=$1
+    shift
+    "$@" < /dev/null > /dev/null 2>&1
+    status=$?
+    [ "$status" -eq "$expected" ] || fail "expected exit $expected from '$*', got $status"
+}
+
+setup() {
+    rm -rf "${tmp:?}/home" "${tmp:?}/stub"
+    mkdir -p "$tmp/home" "$tmp/stub/bin" "$tmp/stub/store"
+    export HOME="$tmp/home"
+    export XDG_CONFIG_HOME="$HOME/config" XDG_DATA_HOME="$HOME/data"
+    export AGENT_SECRETS_BACKEND=file
+    export STUB_STORE="$tmp/stub/store"
+    unset STUB_LOCKED
+    PATH="$tmp/stub/bin:$base_path"
+    cp "$repo/tests/stubs/security" "$repo/tests/stubs/secret-tool" "$tmp/stub/bin/"
+    chmod +x "$tmp/stub/bin/"*
+}
+
+run_test() {
+    count=$((count + 1))
+    setup
+    (
+        set -u
+        "$1"
+    )
+    # The status is read after the subshell, because 'if' would turn off 'set -e' inside it.
+    # shellcheck disable=SC2181
+    if [ $? -eq 0 ]; then
+        printf 'ok %d - %s\n' "$count" "$1"
+    else
+        printf 'not ok %d - %s\n' "$count" "$1"
+        failures=$((failures + 1))
+    fi
+}
+
+test_file_set_and_run() {
+    printf 'a b$c"d\n' | as set API_KEY > /dev/null || fail "set failed"
+    out=$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')
+    assert_eq "$out" 'a b$c"d'
+}
+
+test_file_value_is_owner_only() {
+    printf 'v\n' | as set API_KEY > /dev/null
+    # shellcheck disable=SC2012
+    perms=$(ls -l "$XDG_DATA_HOME/agent-secrets/secrets/API_KEY" | cut -c1-10)
+    assert_eq "$perms" "-rw-------"
+    # shellcheck disable=SC2012
+    perms=$(ls -ld "$XDG_DATA_HOME/agent-secrets" | cut -c1-10)
+    assert_eq "$perms" "drwx------"
+}
+
+test_set_replaces_value() {
+    printf 'old\n' | as set API_KEY > /dev/null
+    printf 'new\n' | as set API_KEY > /dev/null
+    assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "new"
+}
+
+test_run_sets_several_names() {
+    printf 'one\n' | as set FIRST > /dev/null
+    printf 'two\n' | as set SECOND > /dev/null
+    out=$(as run FIRST,SECOND -- sh -c 'printf "%s %s" "$FIRST" "$SECOND"')
+    assert_eq "$out" "one two"
+}
+
+test_run_does_not_leak_internal_variables() {
+    printf 'v\n' | as set API_KEY > /dev/null
+    out=$(as run API_KEY -- sh -c 'printf %s "${value-unset}${names-unset}"')
+    assert_eq "$out" "unsetunset"
+}
+
+test_run_passes_exit_status() {
+    printf 'v\n' | as set API_KEY > /dev/null
+    assert_status 3 as run API_KEY -- sh -c 'exit 3'
+}
+
+test_run_missing_name_fails() {
+    out=$(as run MISSING -- true 2>&1)
+    status=$?
+    assert_eq "$status" 1
+    assert_contains "$out" "agent-secrets set MISSING"
+}
+
+test_run_needs_separator() {
+    assert_status 2 as run API_KEY true
+    assert_status 2 as run API_KEY --
+}
+
+test_invalid_names_are_rejected() {
+    for name in ../x 1A A-B "A B" ""; do
+        out=$(printf 'v\n' | as set "$name" 2>&1) && fail "accepted '$name'"
+        assert_contains "$out" "invalid name"
+    done
+    out=$(as run 'A,*' -- true 2>&1) && fail "accepted '*'"
+    assert_contains "$out" "invalid name"
+}
+
+test_empty_value_is_rejected() {
+    out=$(printf '\n' | as set API_KEY 2>&1) && fail "accepted an empty value"
+    assert_contains "$out" "empty"
+}
+
+test_list_shows_names_only() {
+    printf 'secret-b\n' | as set B_KEY > /dev/null
+    printf 'secret-a\n' | as set A_KEY > /dev/null
+    out=$(as list)
+    assert_eq "$out" "A_KEY
+B_KEY"
+}
+
+test_list_when_empty() {
+    assert_eq "$(as list)" ""
+}
+
+test_delete() {
+    printf 'v\n' | as set API_KEY > /dev/null
+    as delete API_KEY > /dev/null || fail "delete failed"
+    assert_eq "$(as list)" ""
+    out=$(as delete API_KEY 2>&1) && fail "deleted a missing name"
+    assert_contains "$out" "no value for API_KEY"
+}
+
+test_backend_selection() {
+    unset AGENT_SECRETS_BACKEND
+    mkdir -p "$XDG_CONFIG_HOME/agent-secrets"
+    echo secret-service > "$XDG_CONFIG_HOME/agent-secrets/backend"
+    assert_eq "$(as backend)" "secret-service"
+    assert_eq "$(AGENT_SECRETS_BACKEND="file" as backend)" "file"
+    out=$(AGENT_SECRETS_BACKEND=vault as list 2>&1) && fail "accepted an unknown backend"
+    assert_contains "$out" "unknown backend"
+}
+
+test_usage_errors() {
+    assert_status 2 as
+    assert_status 2 as unknown
+    assert_status 2 as set
+    assert_status 0 as --help
+}
+
+test_keychain_run_and_list() {
+    export AGENT_SECRETS_BACKEND=keychain
+    printf 'kc-value' > "$STUB_STORE/agent-secrets.API_KEY"
+    printf 'other' > "$STUB_STORE/other-app.OTHER"
+    assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "kc-value"
+    assert_eq "$(as list)" "API_KEY"
+}
+
+test_keychain_set_needs_terminal() {
+    export AGENT_SECRETS_BACKEND=keychain
+    out=$(printf 'v\n' | as set API_KEY 2>&1) && fail "set succeeded without a terminal"
+    assert_contains "$out" "needs a terminal"
+}
+
+test_keychain_missing_and_unavailable() {
+    export AGENT_SECRETS_BACKEND=keychain
+    out=$(as run API_KEY -- true 2>&1)
+    assert_contains "$out" "no value for API_KEY"
+    printf 'v' > "$STUB_STORE/agent-secrets.API_KEY"
+    export STUB_LOCKED=1
+    out=$(as run API_KEY -- true 2>&1) && fail "run succeeded with a locked Keychain"
+    assert_contains "$out" "security unlock-keychain"
+    assert_not_contains "$out" "no value"
+    out=$(as list 2>&1) && fail "list succeeded with a locked Keychain"
+    assert_contains "$out" "security unlock-keychain"
+    out=$(as delete API_KEY 2>&1) && fail "delete succeeded with a locked Keychain"
+    assert_contains "$out" "security unlock-keychain"
+}
+
+test_keychain_delete() {
+    export AGENT_SECRETS_BACKEND=keychain
+    printf 'v' > "$STUB_STORE/agent-secrets.API_KEY"
+    as delete API_KEY > /dev/null || fail "delete failed"
+    [ ! -e "$STUB_STORE/agent-secrets.API_KEY" ] || fail "value still stored"
+    out=$(as delete API_KEY 2>&1) && fail "deleted a missing name"
+    assert_contains "$out" "no value for API_KEY"
+}
+
+test_secret_service_round_trip() {
+    export AGENT_SECRETS_BACKEND=secret-service
+    printf 'ss-value\n' | as set API_KEY > /dev/null || fail "set failed"
+    assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "ss-value"
+    out=$(as list)
+    assert_eq "$out" "API_KEY"
+    assert_not_contains "$out" "ss-value"
+    as delete API_KEY > /dev/null || fail "delete failed"
+    assert_eq "$(as list)" ""
+}
+
+test_install() {
+    out=$(BIN_DIR="$tmp/home/bin" "$test_shell" "$repo/install.sh" --backend file 2>&1) ||
+        fail "install failed: $out"
+    [ -x "$tmp/home/bin/agent-secrets" ] || fail "agent-secrets not installed"
+    assert_eq "$(cat "$XDG_CONFIG_HOME/agent-secrets/backend")" "file"
+    assert_contains "$out" "is not in PATH"
+    BIN_DIR="$tmp/home/bin" "$test_shell" "$repo/install.sh" --uninstall > /dev/null
+    [ ! -e "$tmp/home/bin/agent-secrets" ] || fail "agent-secrets not removed"
+}
+
+# shellcheck disable=SC2013
+for t in $(sed -n 's/^\(test_[a-z_]*\)().*/\1/p' "$0"); do
+    run_test "$t"
+done
+
+printf '%d tests, %d failed\n' "$count" "$failures"
+[ "$failures" -eq 0 ]

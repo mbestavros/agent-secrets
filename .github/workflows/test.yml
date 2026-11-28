@@ -1,0 +1,23 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test with sh
+        run: sh tests/run-tests.sh
+      - name: Test with dash
+        if: runner.os == 'Linux'
+        run: TEST_SHELL=dash dash tests/run-tests.sh
+      - name: ShellCheck
+        if: runner.os == 'Linux'
+        run: shellcheck -s sh agent-secrets install.sh tests/run-tests.sh tests/stubs/*

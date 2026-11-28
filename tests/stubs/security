@@ -1,0 +1,59 @@
+#!/bin/sh
+# Test stub for the macOS security tool. Stores items as files in $STUB_STORE.
+subcommand=$1
+shift
+account=
+service=
+while [ $# -gt 0 ]; do
+    case $1 in
+    -a)
+        account=$2
+        shift 2
+        ;;
+    -s)
+        service=$2
+        shift 2
+        ;;
+    *) shift ;;
+    esac
+done
+# Like the real tool, a locked or unavailable Keychain makes lookups report "not found" (44).
+if [ -n "${STUB_LOCKED:-}" ]; then
+    case $subcommand in
+    find-generic-password | delete-generic-password) exit 44 ;;
+    dump-keychain) exit 0 ;;
+    *) exit 36 ;;
+    esac
+fi
+
+item="$STUB_STORE/$service.$account"
+case $subcommand in
+show-keychain-info) ;;
+find-generic-password)
+    [ -f "$item" ] || exit 44
+    cat "$item"
+    echo
+    ;;
+delete-generic-password)
+    [ -f "$item" ] || exit 44
+    rm "$item"
+    ;;
+dump-keychain)
+    for f in "$STUB_STORE"/*.*; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        cat << EOF
+keychain: "$HOME/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    0x00000007 <blob>="${name%%.*}: ${name#*.}"
+    0x00000008 <blob>=<NULL>
+    "acct"<blob>="${name#*.}"
+    "cdat"<timedate>=0x32303236313132383030303030305A00  "20261128000000Z\000"
+    "svce"<blob>="${name%%.*}"
+EOF
+    done
+    ;;
+*) exit 1 ;;
+esac

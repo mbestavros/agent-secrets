@@ -107,22 +107,19 @@ ExecStart=%h/.local/bin/agent-secrets run MY_API_KEY -- /path/to/program
 
 ### Approve each command that gets keys
 
-An agent that can run `agent-secrets run` can get any stored value. For example, text in a file or web page can tell the agent to run `agent-secrets run NAME -- curl ...` and send a key to another server. To prevent this, make the agent ask before it runs `agent-secrets run`, and allow only the commands that you approve. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
+An agent that can run `agent-secrets run` can get any stored value. For example, text in a file or web page can tell the agent to run `agent-secrets run NAME -- curl ...` and send a key to another server. To prevent this, make the agent ask before each `agent-secrets run`. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
 
 ```json
 {
   "permissions": {
-    "allow": [
-      "Bash(agent-secrets run OPENAI_API_KEY -- npm test)"
-    ],
     "ask": [
-      "Bash(agent-secrets run:*)"
+      "Bash(agent-secrets run *)"
     ],
     "deny": [
-      "Bash(security find-generic-password:*)",
-      "Bash(security dump-keychain:*)",
-      "Bash(secret-tool lookup:*)",
-      "Bash(secret-tool search:*)",
+      "Bash(security find-generic-password *)",
+      "Bash(security dump-keychain *)",
+      "Bash(secret-tool lookup *)",
+      "Bash(secret-tool search *)",
       "Bash(cat ~/.local/share/agent-secrets/*)",
       "Read(~/.local/share/agent-secrets/**)"
     ]
@@ -130,7 +127,7 @@ An agent that can run `agent-secrets run` can get any stored value. For example,
 }
 ```
 
-Do not allow `agent-secrets run` with a command that the agent can change, such as `sh -c` or a script in the project. The agent can edit the script first.
+Claude Code applies an `ask` rule also when an `allow` rule matches, so you approve each `run`. Before you approve, read the full command. Most commands run code that the agent can change, such as `npm test` or a script in the project. The agent can edit that code first to print or send the key.
 
 ## Limits
 

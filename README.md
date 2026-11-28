@@ -1,6 +1,6 @@
 # agent-secrets
 
-Store API keys in your operating system's secret store, and give them only to the commands that need them.
+Store API keys in your operating system's secret store, and give them only to the commands that need them. If you select the `file` backend, keys are stored as plain text.
 
 Programs read keys from environment variables. `agent-secrets run` sets those variables for one command. Keys are not kept in project files or shell profiles, so an AI coding agent that reads your files or environment does not see them by accident.
 
@@ -20,10 +20,10 @@ agent-secrets run OPENAI_API_KEY -- npm test
 
    The script copies `agent-secrets` to `~/.local/bin`. To use a different directory, set `BIN_DIR`.
 
-3. On a Linux desktop, you can use Secret Service instead of files:
+3. On a Linux system without Secret Service, such as a server, select the `file` backend:
 
    ```sh
-   ./install.sh --backend secret-service
+   ./install.sh --backend file
    ```
 
 4. Make sure `~/.local/bin` is in your `PATH`.
@@ -49,8 +49,8 @@ A NAME is a valid environment variable name: letters, digits, and underscores, n
 | Backend | Where values are stored | Default on |
 |---|---|---|
 | `keychain` | The macOS login Keychain, with the `security` tool | macOS |
-| `secret-service` | GNOME Keyring or KWallet, with `secret-tool` | |
-| `file` | One file for each value in `~/.local/share/agent-secrets/secrets`, readable only by you | Linux and other systems |
+| `secret-service` | GNOME Keyring or KWallet, with `secret-tool` | Linux and other systems |
+| `file` | One plain-text file for each value in `~/.local/share/agent-secrets/secrets`, readable only by your user | Never. Select it with `agent-secrets backend file`. |
 
 The backend is selected in this order:
 
@@ -60,11 +60,13 @@ The backend is selected in this order:
 
 Values are not moved when you change the backend. Set them again.
 
-On a Linux server, use the `file` backend. Secret Service usually needs a desktop login session.
+agent-secrets runs `security`, `secret-tool`, and other helper tools only from `/usr/bin`, `/bin`, `/usr/sbin`, and `/sbin`. It does not use `PATH` for them, so a tool with the same name in a project directory cannot read your values. COMMAND gets your `PATH`.
+
+Secret Service usually needs a desktop login session. On a Linux server, select the `file` backend.
 
 ### macOS notes
 
-- `set` uses the prompt from `security`, which asks for the value two times. It needs a terminal.
+- `set` needs a terminal. It accepts printable ASCII values only, because `security` prints other values as hex.
 - Keychain items are stored with the service name `agent-secrets` and the account name NAME.
 - Over SSH, the login Keychain is usually not available. Run `security unlock-keychain` in the SSH session first, or run `set` in Terminal on the Mac.
 - launchd jobs in your login session can read the Keychain, also when the screen is locked.
@@ -99,19 +101,32 @@ ExecStart=%h/.local/bin/agent-secrets run MY_API_KEY -- /path/to/program
 - When only the user can fix a problem, such as a locked Keychain or a missing value, the error message gives the command to run. It also tells agents to stop and ask the user, and not to ask for secret values or passwords.
 - Do not put keys in project files, `.env` files, or shell profiles.
 
-You can also deny the commands that print values. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
+### Approve each command that gets keys
+
+An agent that can run `agent-secrets run` can get any stored value. For example, text in a file or web page can tell the agent to run `agent-secrets run NAME -- curl ...` and send a key to another server. To prevent this, make the agent ask before it runs `agent-secrets run`, and allow only the commands that you approve. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
 
 ```json
 {
   "permissions": {
+    "allow": [
+      "Bash(agent-secrets run OPENAI_API_KEY -- npm test)"
+    ],
+    "ask": [
+      "Bash(agent-secrets run:*)"
+    ],
     "deny": [
       "Bash(security find-generic-password:*)",
+      "Bash(security dump-keychain:*)",
       "Bash(secret-tool lookup:*)",
+      "Bash(secret-tool search:*)",
+      "Bash(cat ~/.local/share/agent-secrets/*)",
       "Read(~/.local/share/agent-secrets/**)"
     ]
   }
 }
 ```
+
+Do not allow `agent-secrets run` with a command that the agent can change, such as `sh -c` or a script in the project. The agent can edit the script first.
 
 ## Limits
 
@@ -120,6 +135,7 @@ agent-secrets prevents accidental disclosure. It is not a sandbox.
 - Any process that runs as your user can read your values. For example, `agent-secrets run NAME -- printenv NAME` prints a value. Deny rules match command text, so they do not stop a determined process.
 - COMMAND can print or log its environment. agent-secrets does not remove values from output.
 - Values are single lines. A trailing newline is removed.
+- In a terminal, a value can have 1,023 characters at most. This is the terminal line limit on macOS.
 
 ## Uninstall
 

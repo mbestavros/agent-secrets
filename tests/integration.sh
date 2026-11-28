@@ -7,7 +7,7 @@ set -u
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 name=AGENT_SECRETS_TEST_$$
-value='test value $HOME "quoted"'
+value='test value $HOME "quoted" back\\slash'
 
 # shellcheck source=tests/lib.sh
 . "$repo/tests/lib.sh"
@@ -53,6 +53,14 @@ test_set_replaces_value() {
     store_value || fail "second set failed"
     out=$(as run "$name" -- sh -c "printf %s \"\$$name\"")
     assert_eq "$out" "second value"
+}
+
+test_long_value() {
+    # The macOS security prompt keeps only 128 characters.
+    value=$(printf '%200s' '' | tr ' ' k)
+    store_value || fail "set failed"
+    out=$(as run "$name" -- sh -c "printf %s \"\$$name\"")
+    assert_eq "${#out}" 200
 }
 
 test_delete() {

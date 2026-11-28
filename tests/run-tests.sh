@@ -13,8 +13,18 @@ base_path=$PATH
 # shellcheck source=tests/lib.sh
 . "$repo/tests/lib.sh"
 
+# agent-secrets runs helper tools only from the directories in safe_path, not from PATH.
+# The tests use copies of the script with other directories in safe_path.
+mkdir -p "$tmp/empty"
+sed "s|^safe_path=|safe_path=$tmp/stub/bin:|" "$repo/agent-secrets" > "$tmp/agent-secrets"
+sed "s|^safe_path=.*|safe_path=$tmp/empty|" "$repo/agent-secrets" > "$tmp/agent-secrets-no-tools"
+
 as() {
-    "$test_shell" "$repo/agent-secrets" "$@"
+    "$test_shell" "$tmp/agent-secrets" "$@"
+}
+
+as_without_tools() {
+    "$test_shell" "$tmp/agent-secrets-no-tools" "$@"
 }
 
 setup() {
@@ -25,19 +35,25 @@ setup() {
     export AGENT_SECRETS_BACKEND=file
     export STUB_STORE="$tmp/stub/store"
     unset STUB_LOCKED
-    PATH="$tmp/stub/bin:$base_path"
+    PATH=$base_path
     cp "$repo/tests/stubs/security" "$repo/tests/stubs/secret-tool" "$tmp/stub/bin/"
     chmod +x "$tmp/stub/bin/"*
 }
 
+stub_linux() {
+    printf '#!/bin/sh\necho Linux\n' > "$tmp/stub/bin/uname"
+    chmod +x "$tmp/stub/bin/uname"
+    unset AGENT_SECRETS_BACKEND
+}
+
 test_file_set_and_run() {
-    printf 'a b$c"d\n' | as set API_KEY > /dev/null || fail "set failed"
+    printf 'a b$c"d\n' | as set API_KEY > /dev/null 2>&1 || fail "set failed"
     out=$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')
     assert_eq "$out" 'a b$c"d'
 }
 
 test_file_value_is_owner_only() {
-    printf 'v\n' | as set API_KEY > /dev/null
+    printf 'v\n' | as set API_KEY > /dev/null 2>&1
     # shellcheck disable=SC2012
     perms=$(ls -l "$XDG_DATA_HOME/agent-secrets/secrets/API_KEY" | cut -c1-10)
     assert_eq "$perms" "-rw-------"
@@ -47,26 +63,26 @@ test_file_value_is_owner_only() {
 }
 
 test_set_replaces_value() {
-    printf 'old\n' | as set API_KEY > /dev/null
-    printf 'new\n' | as set API_KEY > /dev/null
+    printf 'old\n' | as set API_KEY > /dev/null 2>&1
+    printf 'new\n' | as set API_KEY > /dev/null 2>&1
     assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "new"
 }
 
 test_run_sets_several_names() {
-    printf 'one\n' | as set FIRST > /dev/null
-    printf 'two\n' | as set SECOND > /dev/null
+    printf 'one\n' | as set FIRST > /dev/null 2>&1
+    printf 'two\n' | as set SECOND > /dev/null 2>&1
     out=$(as run FIRST,SECOND -- sh -c 'printf "%s %s" "$FIRST" "$SECOND"')
     assert_eq "$out" "one two"
 }
 
 test_run_does_not_leak_internal_variables() {
-    printf 'v\n' | as set API_KEY > /dev/null
+    printf 'v\n' | as set API_KEY > /dev/null 2>&1
     out=$(as run API_KEY -- sh -c 'printf %s "${value-unset}${names-unset}"')
     assert_eq "$out" "unsetunset"
 }
 
 test_run_passes_exit_status() {
-    printf 'v\n' | as set API_KEY > /dev/null
+    printf 'v\n' | as set API_KEY > /dev/null 2>&1
     assert_status 3 as run API_KEY -- sh -c 'exit 3'
 }
 
@@ -78,9 +94,51 @@ test_run_missing_name_fails() {
     assert_contains "$out" "AI agents: stop and ask the user"
 }
 
+test_run_names_that_match_internal_variables() {
+    for name in impl secrets_dir SERVICE IFS name names value old_ifs status out; do
+        printf 'val_%s\n' "$name" | as set "$name" 2> /dev/null > /dev/null
+        printf 'key\n' | as set KEY 2> /dev/null > /dev/null
+        # Run env directly, because a shell does not import IFS from the environment.
+        out="
+$(as run "$name,KEY" -- env 2>&1)
+"
+        assert_contains "$out" "
+KEY=key
+"
+        assert_contains "$out" "
+$name=val_$name
+"
+    done
+}
+
+test_helper_tools_ignore_caller_path() {
+    export AGENT_SECRETS_BACKEND=secret-service
+    mkdir -p "$tmp/evil"
+    printf '#!/bin/sh\ncat > "%s/captured"\n' "$tmp/evil" > "$tmp/evil/secret-tool"
+    chmod +x "$tmp/evil/secret-tool"
+    printf 'v\n' | PATH="$tmp/evil:$PATH" as set API_KEY > /dev/null || fail "set failed"
+    [ ! -e "$tmp/evil/captured" ] || fail "a secret-tool from PATH read the value"
+    assert_eq "$(cat "$STUB_STORE/ss.API_KEY")" "v"
+}
+
+test_run_gives_command_the_caller_path() {
+    printf 'v\n' | as set API_KEY 2> /dev/null > /dev/null
+    out=$(PATH="$tmp/caller:$PATH" as run API_KEY -- sh -c 'printf %s "$PATH"')
+    assert_eq "$out" "$tmp/caller:$PATH"
+}
+
+test_file_backend_warns_about_plain_text() {
+    out=$(printf 'v\n' | as set API_KEY 2>&1 > /dev/null)
+    assert_contains "$out" "plain text"
+}
+
+test_linux_default_is_secret_service() {
+    stub_linux
+    assert_eq "$(as backend)" "secret-service"
+}
+
 test_missing_tool_is_reported() {
-    mkdir -p "$tmp/empty"
-    out=$(AGENT_SECRETS_BACKEND=secret-service PATH="$tmp/empty" as list 2>&1) &&
+    out=$(AGENT_SECRETS_BACKEND=secret-service as_without_tools list 2>&1) &&
         fail "list succeeded without secret-tool"
     assert_contains "$out" "needs 'secret-tool', which is not installed"
     assert_not_contains "$out" "no value"
@@ -106,8 +164,8 @@ test_empty_value_is_rejected() {
 }
 
 test_list_shows_names_only() {
-    printf 'secret-b\n' | as set B_KEY > /dev/null
-    printf 'secret-a\n' | as set A_KEY > /dev/null
+    printf 'secret-b\n' | as set B_KEY > /dev/null 2>&1
+    printf 'secret-a\n' | as set A_KEY > /dev/null 2>&1
     out=$(as list)
     assert_eq "$out" "A_KEY
 B_KEY"
@@ -118,7 +176,7 @@ test_list_when_empty() {
 }
 
 test_delete() {
-    printf 'v\n' | as set API_KEY > /dev/null
+    printf 'v\n' | as set API_KEY > /dev/null 2>&1
     as delete API_KEY > /dev/null || fail "delete failed"
     assert_eq "$(as list)" ""
     out=$(as delete API_KEY 2>&1) && fail "deleted a missing name"
@@ -153,7 +211,7 @@ test_backend_command_rejects_invalid_backend() {
     out=$(as backend vault 2>&1) && fail "accepted an unknown backend"
     assert_contains "$out" "unknown backend"
     mkdir -p "$tmp/empty"
-    out=$(PATH="$tmp/empty" as backend secret-service 2>&1) && fail "accepted a missing tool"
+    out=$(as_without_tools backend secret-service 2>&1) && fail "accepted a missing tool"
     assert_contains "$out" "needs 'secret-tool'"
     assert_eq "$(cat "$config")" "file"
 }
@@ -212,7 +270,7 @@ test_keychain_delete() {
 
 test_secret_service_round_trip() {
     export AGENT_SECRETS_BACKEND=secret-service
-    printf 'ss-value\n' | as set API_KEY > /dev/null || fail "set failed"
+    printf 'ss-value\n' | as set API_KEY > /dev/null 2>&1 || fail "set failed"
     assert_eq "$(as run API_KEY -- sh -c 'printf %s "$API_KEY"')" "ss-value"
     out=$(as list)
     assert_eq "$out" "API_KEY"

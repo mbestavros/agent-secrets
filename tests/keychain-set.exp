@@ -1,0 +1,14 @@
+# Answer the two prompts from "agent-secrets set" with the keychain backend.
+# Usage: TEST_VALUE=value expect -f keychain-set.exp /path/to/agent-secrets NAME
+set timeout 10
+spawn [lindex $argv 0] set [lindex $argv 1]
+foreach prompt {"password data for new item:" "retype password for new item:"} {
+    expect {
+        -exact $prompt { send -- "$env(TEST_VALUE)\r" }
+        timeout { puts stderr "timed out waiting for '$prompt'"; exit 1 }
+        eof { puts stderr "set ended before '$prompt'"; exit 1 }
+    }
+}
+expect eof
+lassign [wait] pid spawn_id os_error status
+exit $status

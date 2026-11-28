@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  unit:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -20,4 +20,36 @@ jobs:
         run: TEST_SHELL=dash dash tests/run-tests.sh
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck -s sh agent-secrets install.sh tests/run-tests.sh tests/stubs/*
+        run: shellcheck -s sh -x agent-secrets install.sh tests/*.sh tests/stubs/*
+
+  integration-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Secret Service
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus gnome-keyring libsecret-tools
+      - name: Test the file backend
+        run: AGENT_SECRETS_BACKEND=file sh tests/integration.sh
+      - name: Test the secret-service backend
+        run: |
+          dbus-run-session -- sh -c '
+            printf test-password | gnome-keyring-daemon --unlock > /dev/null
+            AGENT_SECRETS_BACKEND=secret-service sh tests/integration.sh
+          '
+
+  integration-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a test keychain
+        run: |
+          security create-keychain -p test-password agent-secrets-test.keychain
+          security set-keychain-settings agent-secrets-test.keychain
+          security unlock-keychain -p test-password agent-secrets-test.keychain
+          security list-keychains -d user -s agent-secrets-test.keychain \
+            $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s agent-secrets-test.keychain
+      - name: Test the keychain backend
+        run: AGENT_SECRETS_BACKEND=keychain sh tests/integration.sh

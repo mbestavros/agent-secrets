@@ -130,10 +130,18 @@ agent-secrets prevents accidental disclosure. It is not a sandbox.
 
 ## Development
 
-The tests use stub versions of `security` and `secret-tool`. They do not change your real secret store.
+The unit tests use stub versions of `security` and `secret-tool`. They do not change your real secret store.
 
 ```sh
 sh tests/run-tests.sh
 TEST_SHELL=dash dash tests/run-tests.sh
-shellcheck -s sh agent-secrets install.sh tests/run-tests.sh tests/stubs/*
+shellcheck -s sh -x agent-secrets install.sh tests/*.sh tests/stubs/*
 ```
+
+The integration tests use the real secret store of the selected backend. They add and delete one value named `AGENT_SECRETS_TEST_<pid>`. For the keychain backend, they need `expect` and a Keychain that this session can use.
+
+```sh
+AGENT_SECRETS_BACKEND=file sh tests/integration.sh
+```
+
+CI runs the unit tests on Linux and macOS. It also runs the integration tests with a test keyring on Linux and a test keychain on macOS. If the output format or exit statuses of `security` or `secret-tool` change, the integration tests fail.

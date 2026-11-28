@@ -9,41 +9,12 @@ test_shell=$(command -v "${TEST_SHELL:-sh}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 base_path=$PATH
-count=0
-failures=0
+
+# shellcheck source=tests/lib.sh
+. "$repo/tests/lib.sh"
 
 as() {
     "$test_shell" "$repo/agent-secrets" "$@"
-}
-
-fail() {
-    printf '    %s\n' "$*" >&2
-    exit 1
-}
-
-assert_eq() {
-    [ "$1" = "$2" ] || fail "expected '$2', got '$1'"
-}
-
-assert_contains() {
-    case $1 in
-    *"$2"*) ;;
-    *) fail "expected output to contain '$2', got '$1'" ;;
-    esac
-}
-
-assert_not_contains() {
-    case $1 in
-    *"$2"*) fail "expected output not to contain '$2', got '$1'" ;;
-    esac
-}
-
-assert_status() {
-    expected=$1
-    shift
-    "$@" < /dev/null > /dev/null 2>&1
-    status=$?
-    [ "$status" -eq "$expected" ] || fail "expected exit $expected from '$*', got $status"
 }
 
 setup() {
@@ -57,23 +28,6 @@ setup() {
     PATH="$tmp/stub/bin:$base_path"
     cp "$repo/tests/stubs/security" "$repo/tests/stubs/secret-tool" "$tmp/stub/bin/"
     chmod +x "$tmp/stub/bin/"*
-}
-
-run_test() {
-    count=$((count + 1))
-    setup
-    (
-        set -u
-        "$1"
-    )
-    # The status is read after the subshell, because 'if' would turn off 'set -e' inside it.
-    # shellcheck disable=SC2181
-    if [ $? -eq 0 ]; then
-        printf 'ok %d - %s\n' "$count" "$1"
-    else
-        printf 'not ok %d - %s\n' "$count" "$1"
-        failures=$((failures + 1))
-    fi
 }
 
 test_file_set_and_run() {
@@ -264,10 +218,4 @@ test_install() {
     [ ! -e "$tmp/home/bin/agent-secrets" ] || fail "agent-secrets not removed"
 }
 
-# shellcheck disable=SC2013
-for t in $(sed -n 's/^\(test_[a-z_]*\)().*/\1/p' "$0"); do
-    run_test "$t"
-done
-
-printf '%d tests, %d failed\n' "$count" "$failures"
-[ "$failures" -eq 0 ]
+run_tests "$0"

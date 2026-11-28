@@ -38,7 +38,7 @@ To update, pull the repository and run `./install.sh` again.
 | `agent-secrets run NAME[,NAME...] -- COMMAND [ARG...]` | Run COMMAND with each NAME set as an environment variable. |
 | `agent-secrets list` | Show the stored names. Values are never shown. |
 | `agent-secrets delete NAME` | Remove the value for NAME. |
-| `agent-secrets backend` | Show the backend in use. |
+| `agent-secrets backend [NAME]` | Show the backend in use, or select backend NAME. |
 
 A NAME is a valid environment variable name: letters, digits, and underscores, not starting with a digit.
 
@@ -55,7 +55,7 @@ A NAME is a valid environment variable name: letters, digits, and underscores, n
 The backend is selected in this order:
 
 1. The `AGENT_SECRETS_BACKEND` environment variable.
-2. The file `~/.config/agent-secrets/backend`, which `./install.sh --backend` writes.
+2. The file `~/.config/agent-secrets/backend`, which `agent-secrets backend NAME` and `./install.sh --backend NAME` write.
 3. The default for the operating system.
 
 Values are not moved when you change the backend. Set them again.
@@ -68,6 +68,7 @@ On a Linux server, use the `file` backend. Secret Service usually needs a deskto
 - Keychain items are stored with the service name `agent-secrets` and the account name NAME.
 - Over SSH, the login Keychain is usually not available. Run `security unlock-keychain` in the SSH session first, or run `set` in Terminal on the Mac.
 - launchd jobs in your login session can read the Keychain, also when the screen is locked.
+- Store values only with `agent-secrets set`. If an item with service `agent-secrets` was made in another app, such as Keychain Access, macOS can show an access dialog. A scheduled job then waits until someone answers it. To fix this, delete the item and store it again with `agent-secrets set`.
 
 ## Scheduled jobs
 
@@ -95,6 +96,7 @@ ExecStart=%h/.local/bin/agent-secrets run MY_API_KEY -- /path/to/program
 
 - Tell the agent to use `agent-secrets list` to see the available names, and `agent-secrets run` to start commands that need keys.
 - Do not run `agent-secrets set` through the agent. Run it in your own terminal.
+- When only the user can fix a problem, such as a locked Keychain or a missing value, the error message gives the command to run. It also tells agents to stop and ask the user, and not to ask for secret values or passwords.
 - Do not put keys in project files, `.env` files, or shell profiles.
 
 You can also deny the commands that print values. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:

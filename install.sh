@@ -4,7 +4,6 @@ set -eu
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 bin_dir=${BIN_DIR:-$HOME/.local/bin}
-config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/agent-secrets
 backend=
 uninstall=
 
@@ -54,11 +53,8 @@ if [ -n "$uninstall" ]; then
     exit 0
 fi
 
-case $backend in
-'' | keychain | file) ;;
-secret-service) command -v secret-tool > /dev/null || die "secret-tool is not installed." ;;
-*) die "unknown backend '$backend'. Use keychain, secret-service, or file." ;;
-esac
+# Select the backend before the copy, so that an invalid backend stops the install.
+[ -z "$backend" ] || "$repo/agent-secrets" backend "$backend"
 
 mkdir -p "$bin_dir"
 cp "$repo/agent-secrets" "$bin_dir/agent-secrets.tmp"
@@ -66,14 +62,7 @@ chmod 755 "$bin_dir/agent-secrets.tmp"
 mv "$bin_dir/agent-secrets.tmp" "$bin_dir/agent-secrets"
 echo "Installed $bin_dir/agent-secrets."
 
-if [ -n "$backend" ]; then
-    if [ -f "$config_dir/backend" ] && [ "$(cat "$config_dir/backend")" != "$backend" ]; then
-        echo "Warning: values stored in the old backend are not moved. Set them again." >&2
-    fi
-    mkdir -p "$config_dir"
-    printf '%s\n' "$backend" > "$config_dir/backend"
-fi
-echo "Backend: $("$bin_dir/agent-secrets" backend)"
+[ -n "$backend" ] || echo "Backend: $("$bin_dir/agent-secrets" backend)"
 
 case ":$PATH:" in
 *":$bin_dir:"*) ;;

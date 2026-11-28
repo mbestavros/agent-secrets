@@ -135,6 +135,34 @@ test_backend_selection() {
     assert_contains "$out" "unknown backend"
 }
 
+test_backend_command_saves_backend() {
+    unset AGENT_SECRETS_BACKEND
+    config="$XDG_CONFIG_HOME/agent-secrets/backend"
+    as backend file > /dev/null || fail "backend file failed"
+    assert_eq "$(cat "$config")" "file"
+    assert_eq "$(as backend)" "file"
+    out=$(as backend secret-service 2>&1) || fail "backend secret-service failed"
+    assert_contains "$out" "values stored with the file backend are not moved"
+    assert_eq "$(cat "$config")" "secret-service"
+}
+
+test_backend_command_rejects_invalid_backend() {
+    unset AGENT_SECRETS_BACKEND
+    config="$XDG_CONFIG_HOME/agent-secrets/backend"
+    as backend file > /dev/null
+    out=$(as backend vault 2>&1) && fail "accepted an unknown backend"
+    assert_contains "$out" "unknown backend"
+    mkdir -p "$tmp/empty"
+    out=$(PATH="$tmp/empty" as backend secret-service 2>&1) && fail "accepted a missing tool"
+    assert_contains "$out" "needs 'secret-tool'"
+    assert_eq "$(cat "$config")" "file"
+}
+
+test_backend_command_warns_about_environment() {
+    out=$(as backend file 2>&1)
+    assert_contains "$out" "AGENT_SECRETS_BACKEND is set"
+}
+
 test_usage_errors() {
     assert_status 2 as
     assert_status 2 as unknown
@@ -216,6 +244,13 @@ test_install() {
     assert_contains "$out" "is not in PATH"
     BIN_DIR="$tmp/home/bin" "$test_shell" "$repo/install.sh" --uninstall > /dev/null
     [ ! -e "$tmp/home/bin/agent-secrets" ] || fail "agent-secrets not removed"
+}
+
+test_install_stops_on_invalid_backend() {
+    out=$(BIN_DIR="$tmp/home/bin" "$test_shell" "$repo/install.sh" --backend vault 2>&1) &&
+        fail "install succeeded with an unknown backend"
+    assert_contains "$out" "unknown backend"
+    [ ! -e "$tmp/home/bin/agent-secrets" ] || fail "agent-secrets installed"
 }
 
 run_tests "$0"

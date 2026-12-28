@@ -126,4 +126,4 @@ These are not defects. Do them only if a real need comes up.
 2. R1: README change only.
 3. R4: optional. The file backend is not used on this Mac.
 
-Mark chooses.
+Mark chose R1, R2, and R3 on 2026-12-28. R4 is not scheduled.

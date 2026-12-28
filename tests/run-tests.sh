@@ -322,6 +322,13 @@ test_keychain_set_when_unavailable() {
     assert_contains "$out" "security unlock-keychain"
 }
 
+test_keychain_set_reports_value_not_stored() {
+    export AGENT_SECRETS_BACKEND=keychain STUB_ADD_IGNORED=1
+    out=$(printf 'v\n' | as set --stdin API_KEY 2>&1) && fail "set succeeded with no stored value"
+    assert_contains "$out" "did not store the value"
+    assert_not_contains "$out" "Stored"
+}
+
 test_keychain_missing_and_unavailable() {
     export AGENT_SECRETS_BACKEND=keychain
     out=$(as run API_KEY -- true 2>&1)

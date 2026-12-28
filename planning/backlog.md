@@ -10,8 +10,6 @@ waits for him.
 
 ## Ready
 
-- R3: Report an error when the Keychain did not store the value.
-  See [review R3](reviews/2026-12-28-full-review.md#r3-kc_set-can-fail-with-no-message).
 - R1: Make the agent rules in the README match more command forms.
   See [review R1](reviews/2026-12-28-full-review.md#r1-the-ask-rule-does-not-match-all-forms-of-run).
 

@@ -10,8 +10,7 @@ waits for him.
 
 ## Ready
 
-- R1: Make the agent rules in the README match more command forms.
-  See [review R1](reviews/2026-12-28-full-review.md#r1-the-ask-rule-does-not-match-all-forms-of-run).
+None.
 
 ## Blocked
 

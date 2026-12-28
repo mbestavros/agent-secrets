@@ -107,27 +107,32 @@ ExecStart=%h/.local/bin/agent-secrets run MY_API_KEY -- /path/to/program
 
 ### Approve each command that gets keys
 
-An agent that can run `agent-secrets run` can get any stored value. For example, text in a file or web page can tell the agent to run `agent-secrets run NAME -- curl ...` and send a key to another server. To prevent this, make the agent ask before each `agent-secrets run`. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
+An agent that can run `agent-secrets run` can get any stored value. For example, text in a file or web page can tell the agent to run `agent-secrets run NAME -- curl ...` and send a key to another server. To make this less likely, make the agent ask before each `agent-secrets run`. For Claude Code, add rules like these to `.claude/settings.json` or `~/.claude/settings.json`:
 
 ```json
 {
   "permissions": {
     "ask": [
-      "Bash(agent-secrets run *)"
+      "Bash(*agent-secrets run *)"
     ],
     "deny": [
-      "Bash(security find-generic-password *)",
-      "Bash(security dump-keychain *)",
-      "Bash(secret-tool lookup *)",
-      "Bash(secret-tool search *)",
-      "Bash(cat ~/.local/share/agent-secrets/*)",
+      "Bash(*security find-generic-password*)",
+      "Bash(*security dump-keychain*)",
+      "Bash(*security -i*)",
+      "Bash(*secret-tool lookup*)",
+      "Bash(*secret-tool search*)",
+      "Bash(*.local/share/agent-secrets*)",
       "Read(~/.local/share/agent-secrets/**)"
     ]
   }
 }
 ```
 
+The rules match the command text. The `*` at the start of each rule also matches an absolute path, such as `~/.local/bin/agent-secrets run` or `/usr/bin/security`, and a command in `sh -c '...'`. The `security -i` rule blocks `security` commands sent on standard input.
+
 Claude Code applies an `ask` rule also when an `allow` rule matches, so you approve each `run`. Before you approve, read the full command. Most commands run code that the agent can change, such as `npm test` or a script in the project. The agent can edit that code first to print or send the key.
+
+The rules do not match a command that the agent puts in a script or a variable, such as `sh script.sh` or `$cmd`. They make an accidental or injected request visible. They are not a security boundary (see [Limits](#limits)).
 
 ## Limits
 

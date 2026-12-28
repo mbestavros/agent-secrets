@@ -37,7 +37,7 @@ is not worth it now (see I2).
 
 | ID | Problem | Severity | Evidence | State |
 |---|---|---|---|---|
-| R1 | README says the `ask` rule prevents key theft, but other command forms skip the rule | Medium | Read | Open |
+| R1 | README says the `ask` rule prevents key theft, but other command forms skip the rule | Medium | Read | Fixed |
 | R2 | `set` with a locked Secret Service gives no instruction to the user or agent | Low | Tested | Fixed |
 | R3 | `kc_set` can fail with no message | Low | Read | Fixed |
 | R4 | `file_check` does not see ACLs that give other users access | Low | Read | Open |
@@ -54,6 +54,11 @@ not match them (not tested against Claude Code):
 - `~/.local/bin/agent-secrets run NAME -- ...`
 - `env agent-secrets run ...`, `sh -c 'agent-secrets run ...'`
 
+The Claude Code permissions documentation confirms this
+(https://code.claude.com/docs/en/permissions, read 2026-12-28):
+`Bash(curl *)` does not stop `/usr/bin/curl ...` or
+`sh -c 'curl ...'`. A `*` can be at the start of a rule.
+
 The deny rules have the same gap. For example,
 `echo 'find-generic-password -s agent-secrets -a NAME -w' | security -i`
 and `/usr/bin/security find-generic-password ...` do not match
@@ -67,8 +72,8 @@ Fix:
 
 1. Add rules for the absolute path and for `security -i`.
 2. Change "To prevent this" to "To make this less likely".
-3. Tell the user not to allow broad commands such as `Bash(sh *)` or
-   `Bash(env *)`, because they skip the rules.
+3. Start each rule with `*`, so that it also matches absolute paths
+   and `sh -c`. Say that a script or a variable still skips the rules.
 
 ### R2: Locked Secret Service on `set` gives a raw error
 

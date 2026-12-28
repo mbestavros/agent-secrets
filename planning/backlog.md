@@ -10,8 +10,6 @@ waits for him.
 
 ## Ready
 
-- R2: Show the Secret Service fix message when `set` fails.
-  See [review R2](reviews/2026-12-28-full-review.md#r2-locked-secret-service-on-set-gives-a-raw-error).
 - R3: Report an error when the Keychain did not store the value.
   See [review R3](reviews/2026-12-28-full-review.md#r3-kc_set-can-fail-with-no-message).
 - R1: Make the agent rules in the README match more command forms.

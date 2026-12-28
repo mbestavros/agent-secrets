@@ -38,7 +38,7 @@ is not worth it now (see I2).
 | ID | Problem | Severity | Evidence | State |
 |---|---|---|---|---|
 | R1 | README says the `ask` rule prevents key theft, but other command forms skip the rule | Medium | Read | Open |
-| R2 | `set` with a locked Secret Service gives no instruction to the user or agent | Low | Tested | Open |
+| R2 | `set` with a locked Secret Service gives no instruction to the user or agent | Low | Tested | Fixed |
 | R3 | `kc_set` can fail with no message | Low | Read | Open |
 | R4 | `file_check` does not see ACLs that give other users access | Low | Read | Open |
 

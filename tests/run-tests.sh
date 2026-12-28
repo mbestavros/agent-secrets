@@ -357,6 +357,14 @@ test_secret_service_round_trip() {
     assert_eq "$(as list)" ""
 }
 
+test_secret_service_set_when_unavailable() {
+    export AGENT_SECRETS_BACKEND=secret-service STUB_LOCKED=1
+    out=$(printf 'v\n' | as set --stdin API_KEY 2>&1) && fail "set succeeded with Secret Service unavailable"
+    assert_contains "$out" "cannot use Secret Service"
+    assert_contains "$out" "AI agents: stop and ask the user"
+    assert_not_contains "$out" "Stored"
+}
+
 test_secret_service_list_does_not_print_unknown_output() {
     export AGENT_SECRETS_BACKEND=secret-service
     printf 'ss-value\n' | as set --stdin API_KEY > /dev/null || fail "set failed"
